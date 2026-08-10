@@ -15,7 +15,7 @@
 # =============================================================================
 
 # 加载或安装必要的包
-source("/data/med-wangcq/01CondaEnv/02Git_repo/00MyGit_wchenqi/Multi_omics/RNA-seq/00Functions/loadPackages_v4.r")
+source("/data/med-wangcq/01CondaEnv/02Git_repo/PlotScripts/01loadPackages.r")
 # library(optparse)
 # library(ggvenn)
 # library(ggplot2)
@@ -27,7 +27,6 @@ option_list <- list(
   make_option(c("-o", "--outdir"), type = "character", default = ".",
               help = "输出目录 [默认 %default]", metavar = "path"),
   make_option(c("-f", "--format"), type = "character", default = "pdf",
-              help = "输出格式：pdf, png, svg 等 [默认 %default]", metavar = "format"),
   make_option(c("-p", "--prefix"), type = "character", default = "no",
               help = "指定输出文件前缀 [默认 %default]"),
   make_option(c("-w", "--width"), type = "numeric", default = 8,
@@ -43,14 +42,12 @@ opt <- parse_args(opt_parser)
 prefix <- opt$prefix
 infile <- opt$infile
 outdir <- opt$outdir
-format <- opt$format
 width <- opt$width
 height <- opt$height
 
 cat("prefix: ",prefix,"\n")
 cat("infile: ",infile,"\n")
 cat("outdir: ",outdir,"\n")
-cat("format: ",format,"\n")
 cat("width: ",width,"\n")
 cat("height: ",height,"\n")
 
@@ -85,34 +82,28 @@ for (i in 1:nrow(input_data)) {
   elements_raw <- trimws(input_data[i, 2])
   # 处理空行或空元素
   if (elements_raw == "" || is.na(elements_raw)) {
-    elements <- c()
+    next
   } else {
     # 按逗号分割，并去除每个元素前后的空格
     elements <- trimws(unlist(strsplit(elements_raw, ",")))
     # 去除空字符串
     elements <- elements[elements != ""]
   }
+  # 计算每个集合的大小
+  message("集合 ", label, ": ", length(elements))
   label <- paste0(label,"_",length(elements))
   sets[[label]] <- elements
 }
 
 # 检查集合数量
 n_sets <- length(sets)
+message("检测到 ", n_sets, " 个集合：", paste(names(sets), collapse = ", "))
 if (n_sets < 2) {
   stop("至少需要2个集合才能绘制Venn图，当前集合数：", n_sets)
 }
 if (n_sets > 5) {
   warning("Venn图通常适用于2-5个集合，当前集合数为 ", n_sets, 
           "，建议改用UpSet图。但仍将尝试绘制，可能视觉效果不佳。")
-}
-
-message("检测到 ", n_sets, " 个集合：", paste(names(sets), collapse = ", "))
-
-# 计算每个集合的大小
-set_sizes <- sapply(sets, length)
-message("集合大小：")
-for (name in names(set_sizes)) {
-  message("  ", name, ": ", set_sizes[name])
 }
 
 # 绘制Venn图
@@ -124,12 +115,11 @@ venn_plot <- ggvenn(sets,
                     text_size = 4)
 
 # 保存图片
-outfile <- file.path(outdir, paste0(prefix,"_venn_plot.", format))
-ggsave(filename = outfile, plot = venn_plot, 
-       width = width, height = height, dpi = 300)
+outfile <- file.path(outdir, paste0(prefix,"_venn_plot.pdf"))
+ggsave(filename = outfile, plot = venn_plot, width = width, height = height, dpi = 300)
 message("Venn图已保存至：", outfile)
 
-# 可选：同时输出集合交集的详细信息（文本文件）
+# 同时输出集合交集的详细信息（文本文件）
 intersection_info <- file.path(outdir, paste0(prefix,"_venn_intersections.txt"))
 cat("Venn图集合交集统计\n", file = intersection_info)
 cat("生成时间：", as.character(Sys.time()), "\n\n", file = intersection_info, append = TRUE)
@@ -147,10 +137,11 @@ if (n_sets <= 3) {
     combos <- combn(names(sets), k, simplify = FALSE)
     for (combo in combos) {
       intersect_elements <- Reduce(intersect, sets[combo])
+      print(intersect_elements)
+      print(head(intersect_elements))
       if (length(intersect_elements) > 0) {
         combo_str <- paste(combo, collapse = " ∩ ")
-        cat(sprintf("\n%s (%d个元素):\n", combo_str, length(intersect_elements)), 
-            file = intersection_info, append = TRUE)
+        cat(sprintf("\n%s (%d个元素):\n", combo_str, length(intersect_elements)), file = intersection_info, append = TRUE)
         cat(paste(intersect_elements, collapse = ", "), "\n", file = intersection_info, append = TRUE)
       }
     }

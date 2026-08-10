@@ -27,6 +27,8 @@ option_list <- list(
               help = "差异分析结果文件（制表符分隔，必须包含基因名/特征名列、logFC列、p值或padj列）", metavar = "file"),
   make_option(c("--gene_col"), type = "character", default = "gene",
               help = "基因名列名 [默认 %default]", metavar = "colname"),
+  make_option(c("--sig_only"), type = "logical", default = FALSE,
+              help = "只标注显著分子 [默认 %default]", action = "store_true"),
   make_option(c("--logFC_col"), type = "character", default = "log2FoldChange",
               help = "log2FoldChange列名 [默认 %default]", metavar = "colname"),
   make_option(c("--pvalue_col"), type = "character", default = "pvalue",
@@ -81,20 +83,72 @@ if (is.null(opt$input)) {
 }
 
 # -----------------------------------------------------------------------------
+# 赋值
+# -----------------------------------------------------------------------------
+input <- opt$input
+gene_col <- opt$gene_col
+sig_only <- opt$sig_only
+logFC_col <- opt$logFC_col
+pvalue_col <- opt$pvalue_col
+padj_col <- opt$padj_col
+use_padj <- opt$use_padj
+fc_threshold <- opt$fc_threshold
+p_threshold <- opt$p_threshold
+up_color <- opt$up_color
+down_color <- opt$down_color
+ns_color <- opt$ns_color
+label_file <- opt$label_file
+label_list <- opt$label_list
+comparison <- opt$comparison
+output <- opt$output
+width <- opt$width
+height <- opt$height
+title <- opt$title
+xlab <- opt$xlab
+ylab <- opt$ylab
+point_size <- opt$point_size
+label_size <- opt$label_size
+max_overlaps <- opt$max_overlaps
+
+print(input)
+print(gene_col)
+print(sig_only)
+print(logFC_col)
+print(pvalue_col)
+print(padj_col)
+print(use_padj)
+print(fc_threshold)
+print(p_threshold)
+print(label_file)
+print(label_list)
+print(comparison)
+print(output)
+print(width)
+print(height)
+print(title)
+print(max_overlaps)
+print(point_size)     # 1.5
+print(label_size)     # 3
+print(up_color)       # "red"
+print(down_color)     # "blue"
+print(ns_color)       # "gray"
+print(xlab)           # "Log2 Fold Change"
+print(ylab)           # "-Log10(P-value)"
+# -----------------------------------------------------------------------------
 # 读取数据
 # -----------------------------------------------------------------------------
 data <- tryCatch({
-  read.csv(opt$input, header = TRUE, stringsAsFactors = FALSE)
+  read.csv(input, header = TRUE, stringsAsFactors = FALSE)
 }, error = function(e) {
   stop("读取输入文件失败：", e$message)
 })
 print(head(data))
 # 检查必需列是否存在
-required_cols <- c(opt$gene_col, opt$logFC_col)
-if (opt$use_padj) {
-  sig_col <- opt$padj_col
+required_cols <- c(gene_col, logFC_col)
+if (use_padj) {
+  sig_col <- padj_col
 } else {
-  sig_col <- opt$pvalue_col
+  sig_col <- pvalue_col
 }
 required_cols <- c(required_cols, sig_col)
 missing_cols <- setdiff(required_cols, colnames(data))
@@ -103,8 +157,8 @@ if (length(missing_cols) > 0) {
 }
 
 # 提取数据
-genes <- data[[opt$gene_col]]
-logFC <- data[[opt$logFC_col]]
+genes <- data[[gene_col]]
+logFC <- data[[logFC_col]]
 p_sig <- data[[sig_col]]
 
 # 计算 -log10(p值)
@@ -113,39 +167,43 @@ negLogP <- -log10(p_sig)
 # -----------------------------------------------------------------------------
 # 定义显著性分组
 # -----------------------------------------------------------------------------
-is_sig <- abs(logFC) >= opt$fc_threshold & p_sig <= opt$p_threshold
+is_sig <- abs(logFC) >= fc_threshold & p_sig <= p_threshold
 is_up <- is_sig & logFC > 0
 is_down <- is_sig & logFC < 0
 group <- ifelse(is_up, "Up", ifelse(is_down, "Down", "NS"))
 
 # 创建绘图数据框
-plot_df <- data.frame(
-  Gene = genes,
-  logFC = logFC,
-  negLogP = negLogP,
-  Group = group,
-  stringsAsFactors = FALSE
-)
+plot_df <- data.frame(Gene = genes,
+                      logFC = logFC,
+                      negLogP = negLogP,
+                      Group = group,
+                      stringsAsFactors = FALSE
+                    )
 
 # -----------------------------------------------------------------------------
 # 处理标注基因：与显著差异基因取交集
 # -----------------------------------------------------------------------------
 label_genes <- c()
-if (!is.null(opt$label_file)) {
+if (!is.null(label_file)) {
   label_genes <- tryCatch({
-    as.character(read.csv(opt$label_file, header = FALSE, stringsAsFactors = FALSE)[[1]])
+    as.character(read.csv(label_file, header = FALSE, stringsAsFactors = FALSE)[[1]])
   }, error = function(e) {
     warning("读取标注文件失败：", e$message)
     return(c())
   })
 }
-if (!is.null(opt$label_list)) {
-  label_genes <- c(label_genes, trimws(unlist(strsplit(opt$label_list, ","))))
+if (!is.null(label_list)) {
+  label_genes <- c(label_genes, trimws(unlist(strsplit(label_list, ","))))
 }
 label_genes <- unique(label_genes)
 
 # 取交集：只标注既在label_genes中的基因
-label_keep <- intersect(label_genes, plot_df$Gene)
+if(sig_only){
+  label_keep <- intersect(label_genes, plot_df$Gene[which(plot_df$Group != "NS")])
+}else{
+  label_keep <- label_genes
+}
+
 plot_df$Label <- ifelse(plot_df$Gene %in% label_keep, plot_df$Gene, "")
 top_label <- plot_df[plot_df$Label != "",]
 # 输出标注的基因数量
@@ -159,20 +217,20 @@ if (length(label_keep) > 0) {
 # 绘制火山图
 # -----------------------------------------------------------------------------
 # 设置颜色映射
-color_map <- c("Up" = opt$up_color, "Down" = opt$down_color, "NS" = opt$ns_color)
+color_map <- c("Up" = up_color, "Down" = down_color, "NS" = ns_color)
 
 # 创建ggplot对象
 p <- ggplot(plot_df, aes(x = logFC, y = negLogP, color = Group)) +
-            geom_point(alpha = 0.5, size = opt$point_size) +
+            geom_point(alpha = 0.5, size = point_size) +
             scale_color_manual(values = color_map) +
-            geom_hline(yintercept = -log10(opt$p_threshold), linetype = "dashed", color = "grey40") +
-            geom_vline(xintercept = c(-opt$fc_threshold, opt$fc_threshold), linetype = "dashed", color = "grey40")
+            geom_hline(yintercept = -log10(p_threshold), linetype = "dashed", color = "grey40") +
+            geom_vline(xintercept = c(-fc_threshold, fc_threshold), linetype = "dashed", color = "grey40")
 # 添加文本标注（仅当有可标注基因时）
 if (nrow(plot_df[plot_df$Label != "", ]) > 0) {
     p <- p + geom_text_repel(data = top_label,
                             aes(x = logFC, y = negLogP, label = Label),
                             color = "black", size = 2,
-                            inherit.aes = FALSE, max.overlaps = 15,
+                            inherit.aes = FALSE, max.overlaps = as.numeric(max_overlaps),
                             box.padding = 0.5, min.segment.length = 0.1) +
              labs(x = "logFC", y = "-log10(FDR)") +
              theme_bw() + theme(legend.position = "none")
@@ -184,12 +242,12 @@ if (nrow(plot_df[plot_df$Label != "", ]) > 0) {
 # 保存图片
 # -----------------------------------------------------------------------------
 # 创建输出目录
-out_dir <- opt$output
+out_dir <- output
 if (!dir.exists(out_dir)) {
   dir.create(out_dir, recursive = TRUE)
 }
-ggsave(file.path(out_dir,"VolcanoPlot.pdf"), plot = p, width = opt$width, height = opt$height)
+filename <- gsub(" ","_",title)
+ggsave(file.path(out_dir,paste0(filename,".pdf")), plot = p, width = width, height = height)
+write.csv(plot_df,file.path(out_dir,paste0(filename,".csv")),row.names=TRUE,quote=FALSE)
 
-write.csv(plot_df,file.path(out_dir,"VolcanoPlot.csv"),row.names=TRUE,quote=FALSE)
-
-message("火山图已保存至：", opt$output)
+message("火山图已保存至：", output)
