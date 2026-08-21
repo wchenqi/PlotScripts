@@ -296,15 +296,24 @@ plot_box_single <- function(gene_name, df_gene) {
         p <- p + geom_line(aes(group = pair_id), color = "gray50", alpha = 0.4, linetype = "dashed")
     }
 
+    # ---- 统计检验部分 ----
     if (args$test_method != "none" && length(comp_pairs) > 0) {
         if (args$test_method %in% c("wilcox.test", "t.test")) {
-            p <- p + stat_compare_means(comparisons = comp_pairs, method = args$test_method,
-                                        paired = args$paired, tip.length = 0.02,
-                                        bracket.size = 0.5, label = "p.format", size = 3.5)
+            p <- p + stat_compare_means(
+                comparisons = comp_pairs,
+                method = args$test_method,
+                paired = args$paired,
+                tip.length = 0.02,
+                bracket.size = 0.5,
+                label = "p.format",
+                size = 3
+            )
         } else if (args$test_method %in% c("anova", "kruskal.test")) {
-            p <- p + stat_compare_means(method = args$test_method,
-                                        label.y = max(df_gene$Expression, na.rm = TRUE) * 1.1,
-                                        size = 3.5)
+            p <- p + stat_compare_means(
+                method = args$test_method,
+                label.y = max(df_page$Expression, na.rm = TRUE) * 1.1,
+                size = 3
+            )
         }
     }
 
@@ -314,60 +323,6 @@ plot_box_single <- function(gene_name, df_gene) {
     p <- p + scale_fill_manual(values = fill_colors) +
         labs(title = plot_title, x = x_lab, y = args$y_label) +
         coord_cartesian(ylim = c(y_start, y_max_data * 1.15)) +
-        common_theme()
-
-    return(p)
-}
-
-# ---- Single Gene Barplot (Mean ± SEM) ----
-plot_bar_single <- function(gene_name, df_gene) {
-    df_summary <- df_gene %>%
-        group_by(across(all_of(args$group_col))) %>%
-        summarise(Mean = mean(Expression, na.rm = TRUE),
-                  SEM = sd(Expression, na.rm = TRUE) / sqrt(n()), .groups = "drop")
-
-    y_max_data <- max(df_gene$Expression, na.rm = TRUE)
-    y_max_bar <- max(df_summary$Mean + df_summary$SEM, na.rm = TRUE)
-    y_max <- max(y_max_data, y_max_bar)
-    y_start <- args$y_start
-    y_min_data <- min(df_gene$Expression, na.rm = TRUE)
-    if (y_min_data < y_start) {
-        y_start <- min(0, y_min_data * 0.95)
-    }
-
-    p <- ggplot(df_summary, aes(x = .data[[args$group_col]], y = Mean,
-                                fill = .data[[args$group_col]])) +
-        geom_bar(stat = "identity", width = 0.6, alpha = 0.8, color = "black", size = 0.3) +
-        geom_errorbar(aes(ymin = Mean - SEM, ymax = Mean + SEM),
-                      width = 0.2, size = 0.5, color = "black")
-
-    if (!args$no_jitter) {
-        p <- p + geom_jitter(data = df_gene, aes(y = Expression),
-                             width = 0.15, size = 1.5, alpha = 0.6,
-                             shape = 21, color = "black", stroke = 0.3)
-    }
-
-    if (args$test_method != "none" && length(comp_pairs) > 0) {
-        if (args$test_method %in% c("wilcox.test", "t.test")) {
-            p <- p + stat_compare_means(data = df_gene,
-                                        aes(x = .data[[args$group_col]], y = Expression),
-                                        comparisons = comp_pairs, method = args$test_method,
-                                        paired = args$paired, tip.length = 0.02,
-                                        bracket.size = 0.5, label = "p.format", size = 3.5)
-        } else if (args$test_method %in% c("anova", "kruskal.test")) {
-            p <- p + stat_compare_means(data = df_gene,
-                                        aes(x = .data[[args$group_col]], y = Expression),
-                                        method = args$test_method,
-                                        label.y = y_max * 1.1, size = 3.5)
-        }
-    }
-
-    plot_title <- ifelse(is.null(args$title), paste(gene_name, "(Mean ± SEM)"), args$title)
-    x_lab <- ifelse(is.null(args$x_label), args$group_col, args$x_label)
-
-    p <- p + scale_fill_manual(values = fill_colors) +
-        labs(title = plot_title, x = x_lab, y = args$y_label) +
-        coord_cartesian(ylim = c(y_start, y_max * 1.15)) +
         common_theme()
 
     return(p)
@@ -422,132 +377,6 @@ plot_box_page <- function(page_genes, df_page, page_num, total_pages) {
     cat("Boxplot page saved to:", out_file, "\n")
 }
 
-# ---- Multi-gene Barplot (one page) ----
-plot_bar_page <- function(page_genes, df_page, page_num, total_pages) {
-    df_summary <- df_page %>%
-        group_by(Gene, across(all_of(args$group_col))) %>%
-        summarise(Mean = mean(Expression, na.rm = TRUE),
-                  SEM = sd(Expression, na.rm = TRUE) / sqrt(n()), .groups = "drop")
-
-    n_genes_page <- length(page_genes)
-    ncol_facet <- ifelse(is.null(args$ncol), ceiling(sqrt(n_genes_page)), args$ncol)
-    n_row <- ceiling(n_genes_page / ncol_facet)
-
-    p <- ggplot(df_summary, aes(x = .data[[args$group_col]], y = Mean,
-                                fill = .data[[args$group_col]])) +
-        geom_bar(stat = "identity", width = 0.6, alpha = 0.8, color = "black", size = 0.3) +
-        geom_errorbar(aes(ymin = Mean - SEM, ymax = Mean + SEM),
-                      width = 0.2, size = 0.5)
-
-    if (!args$no_jitter) {
-        p <- p + geom_point(data = df_page, aes(y = Expression),
-                            position = position_jitter(width = 0.15),
-                            size = 1.2, alpha = 0.5, shape = 21, color = "black", stroke = 0.3)
-    }
-
-    if (args$test_method != "none" && n_groups == 2) {
-        p <- p + stat_compare_means(data = df_page,
-                                    aes(x = .data[[args$group_col]], y = Expression),
-                                    method = args$test_method, paired = args$paired,
-                                    label = "p.format", size = 3)
-    }
-
-    p <- p + facet_wrap(~ Gene, scales = "free_y", ncol = ncol_facet) +
-        scale_fill_manual(values = fill_colors) +
-        labs(x = ifelse(is.null(args$x_label), args$group_col, args$x_label),
-             y = args$y_label) +
-        theme_bw(base_size = args$font_size) +
-        theme(
-            strip.background = element_rect(fill = "lightgray", color = "black"),
-            strip.text = element_text(face = "bold", size = args$font_size),
-            axis.text.x = element_text(angle = 90, hjust = 1, size = args$font_size - 1),
-            legend.position = "none",
-            panel.grid.major.x = element_blank(),
-            panel.grid.minor = element_blank()
-        )
-
-    plot_width <- max(args$width, ncol_facet * 3)
-    plot_height <- max(args$height, n_row * args$row_height)
-    plot_width <- min(plot_width, 49)
-    plot_height <- min(plot_height, 49)
-
-    suffix <- ifelse(total_pages > 1, paste0("_page", page_num), "")
-    out_file <- file.path(args$outdir, paste0(args$outprefix, "_multi_gene_bar", suffix, ".", args$format))
-    ggsave(out_file, p, width = plot_width, height = plot_height, dpi = args$dpi, limitsize = FALSE)
-    cat("Barplot page saved to:", out_file, "\n")
-}
-
-# ---- Stacked Bar Plot ----
-plot_stacked <- function(df_all) {
-    df_stacked <- df_all %>%
-        group_by(Gene, across(all_of(args$group_col))) %>%
-        summarise(Mean = mean(Expression, na.rm = TRUE), .groups = "drop")
-
-    n_grp <- length(unique(df_stacked[[args$group_col]]))
-    plot_width <- max(args$width, n_grp * 1.5 + 3)
-    plot_height <- args$height
-    plot_width <- min(plot_width, 49)
-    plot_height <- min(plot_height, 49)
-
-    p <- ggplot(df_stacked, aes(x = .data[[args$group_col]], y = Mean, fill = Gene)) +
-        geom_bar(stat = "identity", position = "stack", width = 0.6, color = "black", size = 0.3) +
-        scale_fill_manual(values = gene_colors) +
-        labs(x = ifelse(is.null(args$x_label), args$group_col, args$x_label),
-             y = "Mean Expression", title = "Stacked Bar Plot") +
-        theme_bw(base_size = args$font_size) +
-        theme(
-            plot.title = element_text(hjust = 0.5, face = "bold", size = args$font_size + 2),
-            axis.text.x = element_text(angle = 90, hjust = 1, size = args$font_size),
-            axis.title = element_text(face = "bold", size = args$font_size + 1),
-            panel.grid.major.x = element_blank(),
-            panel.grid.minor = element_blank(),
-            panel.border = element_rect(color = "black", fill = NA, size = 0.8),
-            legend.title = element_text(face = "bold"),
-            legend.position = "right"
-        )
-
-    out_file <- file.path(args$outdir, paste0(args$outprefix, "_stacked.", args$format))
-    ggsave(out_file, p, width = plot_width, height = plot_height, dpi = args$dpi, limitsize = FALSE)
-    cat("Stacked bar plot saved to:", out_file, "\n")
-}
-
-# ---- Percent Stacked Bar Plot ----
-plot_stacked_percent <- function(df_all) {
-    df_stacked <- df_all %>%
-        group_by(Gene, across(all_of(args$group_col))) %>%
-        summarise(Mean = mean(Expression, na.rm = TRUE), .groups = "drop") %>%
-        group_by(across(all_of(args$group_col))) %>%
-        mutate(Pct = Mean / sum(Mean) * 100) %>%
-        ungroup()
-
-    n_grp <- length(unique(df_stacked[[args$group_col]]))
-    plot_width <- max(args$width, n_grp * 1.5 + 3)
-    plot_height <- args$height
-    plot_width <- min(plot_width, 49)
-    plot_height <- min(plot_height, 49)
-
-    p <- ggplot(df_stacked, aes(x = .data[[args$group_col]], y = Pct, fill = Gene)) +
-        geom_bar(stat = "identity", position = "stack", width = 0.6, color = "black", size = 0.3) +
-        scale_fill_manual(values = gene_colors) +
-        labs(x = ifelse(is.null(args$x_label), args$group_col, args$x_label),
-             y = "Percentage (%)", title = "Percent Stacked Bar Plot") +
-        theme_bw(base_size = args$font_size) +
-        theme(
-            plot.title = element_text(hjust = 0.5, face = "bold", size = args$font_size + 2),
-            axis.text.x = element_text(angle = 90, hjust = 1, size = args$font_size),
-            axis.title = element_text(face = "bold", size = args$font_size + 1),
-            panel.grid.major.x = element_blank(),
-            panel.grid.minor = element_blank(),
-            panel.border = element_rect(color = "black", fill = NA, size = 0.8),
-            legend.title = element_text(face = "bold"),
-            legend.position = "right"
-        )
-
-    out_file <- file.path(args$outdir, paste0(args$outprefix, "_stacked_percent.", args$format))
-    ggsave(out_file, p, width = plot_width, height = plot_height, dpi = args$dpi, limitsize = FALSE)
-    cat("Percent stacked bar plot saved to:", out_file, "\n")
-}
-
 # =============================================================================
 # Generate Plots
 # =============================================================================
@@ -566,14 +395,6 @@ if (length(gene_list) == 1) {
     ggsave(out_box, p_box, width = args$width, height = args$height, dpi = args$dpi, limitsize = FALSE)
     cat("Boxplot saved to:", out_box, "\n")
 
-    # Barplot
-    if (args$barplot) {
-        p_bar <- plot_bar_single(gene_list[1], df_gene)
-        out_bar <- file.path(args$outdir, paste0(args$outprefix, "_", gene_list[1], "_bar.", args$format))
-        ggsave(out_bar, p_bar, width = args$width, height = args$height, dpi = args$dpi, limitsize = FALSE)
-        cat("Bar plot saved to:", out_bar, "\n")
-    }
-
 # ---- Multi Gene (paginated) ----
 } else {
     n_genes <- length(gene_list)
@@ -591,10 +412,6 @@ if (length(gene_list) == 1) {
         # Boxplot page
         plot_box_page(page_genes, df_page, page, n_pages)
 
-        # Barplot page
-        if (args$barplot) {
-            plot_bar_page(page_genes, df_page, page, n_pages)
-        }
     }
 
     # Stacked plots (use all genes, single figure)
